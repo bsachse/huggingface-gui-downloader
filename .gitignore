@@ -1,0 +1,17 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Build & test artifacts
+*.spec
+.pytest_cache/
+
+# Local portable settings (may contain HF access token)
+hf_downloader_config.json
