@@ -138,7 +138,7 @@ QLabel#DiskWarnLabel {
     font-weight: 600;
 }
 
-QLineEdit, QComboBox {
+QLineEdit, QComboBox, QPlainTextEdit {
     background-color: #1f2432;
     border: 1px solid #32394e;
     border-radius: 6px;
@@ -330,6 +330,18 @@ QPushButton[variant="token_ok"] {
 
 QPushButton[variant="token_ok"]:hover {
     background-color: #047857;
+}
+
+QPushButton[variant="update_ready"] {
+    background-color: #1e3a8a;
+    border: 1px solid #3b82f6;
+    color: #dbeafe;
+    font-weight: 700;
+}
+
+QPushButton[variant="update_ready"]:hover {
+    background-color: #2563eb;
+    color: #ffffff;
 }
 
 QTreeWidget {

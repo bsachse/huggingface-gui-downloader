@@ -15,7 +15,7 @@ def _prepare_output_exe(dist_dir: Path, exe_name: str = "HFHubDownloader.exe") -
     """Clean up stale .old binaries and safely move aside a currently running .exe on Windows."""
     if not dist_dir.exists():
         return
-    for stale in dist_dir.glob("*.old*.exe"):
+    for stale in list(dist_dir.glob("*.old*.exe")) + list(dist_dir.glob("*.exe.old")):
         try:
             stale.unlink()
         except OSError:
@@ -35,12 +35,72 @@ def _prepare_output_exe(dist_dir: Path, exe_name: str = "HFHubDownloader.exe") -
         )
 
 
+def _read_package_version(project_root: Path) -> str:
+    init_py = project_root / "src" / "hf_downloader" / "__init__.py"
+    for line in init_py.read_text(encoding="utf-8").splitlines():
+        if line.startswith("__version__"):
+            return line.split("=", 1)[1].strip().strip('"').strip("'")
+    return "1.0.0"
+
+
+def _write_windows_version_file(build_dir: Path, version_str: str) -> Path:
+    """Generate a Windows PE VSVersionInfo resource file for HFHubDownloader.exe."""
+    parts = [int(p) if p.isdigit() else 0 for p in version_str.split(".")[:4]]
+    while len(parts) < 4:
+        parts.append(0)
+    ver_tuple = tuple(parts[:4])
+    ver_dotted = ".".join(str(x) for x in ver_tuple)
+
+    content = f"""# UTF-8
+VSVersionInfo(
+  ffi=FixedFileInfo(
+    filevers={ver_tuple},
+    prodvers={ver_tuple},
+    mask=0x3f,
+    flags=0x0,
+    OS=0x40004,
+    fileType=0x1,
+    subtype=0x0,
+    date=(0, 0)
+  ),
+  kids=[
+    StringFileInfo(
+      [
+      StringTable(
+        '040904B0',
+        [StringStruct('CompanyName', 'Open Source (MIT License)'),
+        StringStruct('FileDescription', 'Hugging Face GUI Downloader - Models & Datasets'),
+        StringStruct('FileVersion', '{ver_dotted}'),
+        StringStruct('InternalName', 'HFHubDownloader'),
+        StringStruct('LegalCopyright', 'Copyright (c) bsachse. Licensed under MIT.'),
+        StringStruct('OriginalFilename', 'HFHubDownloader.exe'),
+        StringStruct('ProductName', 'Hugging Face GUI Downloader'),
+        StringStruct('ProductVersion', '{version_str}')])
+      ]),
+    VarFileInfo([VarStruct('Translation', [1033, 1200])])
+  ]
+)
+"""
+    build_dir.mkdir(parents=True, exist_ok=True)
+    version_file = build_dir / "file_version_info.txt"
+    version_file.write_text(content, encoding="utf-8")
+
+    # Validate syntax immediately before starting full PyInstaller run
+    from PyInstaller.utils.win32.versioninfo import load_version_info_from_text_file
+
+    load_version_info_from_text_file(str(version_file))
+    return version_file
+
+
 def main() -> int:
     project_root = Path(__file__).resolve().parents[1]
     icon_path = build_ico(project_root / "assets" / "app_icon.ico")
     entry_script = project_root / "main.py"
     dist_dir = project_root / "dist"
     build_dir = project_root / "build"
+
+    version_str = _read_package_version(project_root)
+    version_file = _write_windows_version_file(build_dir, version_str)
 
     _prepare_output_exe(dist_dir)
     clean_requested = "--clean" in sys.argv
@@ -78,6 +138,8 @@ def main() -> int:
         "HFHubDownloader",
         "--icon",
         str(icon_path),
+        "--version-file",
+        str(version_file),
         "--paths",
         str(project_root / "src"),
         "--distpath",

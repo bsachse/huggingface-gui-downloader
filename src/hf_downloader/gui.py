@@ -6,6 +6,8 @@ import fnmatch
 import json
 import os
 import shutil
+import subprocess
+import sys
 import traceback
 from collections import Counter
 from pathlib import Path
@@ -29,6 +31,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMenu,
     QMessageBox,
+    QPlainTextEdit,
     QProgressBar,
     QPushButton,
     QSplitter,
@@ -53,6 +56,13 @@ from .hf_service import (
 from .icon import create_app_icon
 from .parser import ParsedRepoInput, format_bytes, format_count, format_eta, format_speed, parse_hf_input
 from .theme import DARK_STYLESHEET, apply_dark_palette
+from .updater import (
+    RELEASES_PAGE_URL,
+    UpdateInfo,
+    apply_self_update,
+    check_for_updates,
+    cleanup_old_executable,
+)
 
 
 SORT_NUMERIC_ROLE = Qt.ItemDataRole.UserRole + 1
@@ -265,6 +275,202 @@ class TokenDialog(QDialog):
         self.accept()
 
 
+class UpdateDialog(QDialog):
+    """Dialog for checking GitHub Releases and installing verified .exe updates in-place."""
+
+    progress_signal = Signal(int, int)
+
+    def __init__(
+        self,
+        parent: QWidget,
+        config: AppConfig,
+        run_async: Callable[..., None],
+        initial_info: UpdateInfo | None,
+        on_restart_into_new_exe: Callable[[Path], None],
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Check for Updates")
+        self.setMinimumSize(540, 340)
+        self._config = config
+        self._run_async = run_async
+        self._on_restart_into_new_exe = on_restart_into_new_exe
+        self._closed = False
+        self._installing = False
+        self.latest_info: UpdateInfo | None = initial_info
+
+        self.progress_signal.connect(self._on_progress_ui)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 18, 18, 18)
+        layout.setSpacing(10)
+
+        title = QLabel(f"{__app_name__} — Updates")
+        title.setObjectName("SectionTitle")
+        layout.addWidget(title)
+
+        self.summary_lbl = QLabel(f"Installed version: v{__version__}")
+        self.summary_lbl.setWordWrap(True)
+        layout.addWidget(self.summary_lbl)
+
+        self.notes_box = QPlainTextEdit()
+        self.notes_box.setReadOnly(True)
+        self.notes_box.setPlaceholderText("Release notes will appear here when a new version is found.")
+        layout.addWidget(self.notes_box, 1)
+
+        self.pbar = QProgressBar()
+        self.pbar.setRange(0, 1000)
+        self.pbar.setValue(0)
+        self.pbar.setVisible(False)
+        layout.addWidget(self.pbar)
+
+        self.auto_chk = QCheckBox("Automatically check for updates on startup")
+        self.auto_chk.setChecked(config.check_updates_on_startup)
+        self.auto_chk.toggled.connect(self._on_auto_toggled)
+        layout.addWidget(self.auto_chk)
+
+        btn_row = QHBoxLayout()
+        self.open_gh_btn = QPushButton("Open GitHub Releases ↗")
+        self.open_gh_btn.clicked.connect(self._open_release_page)
+        btn_row.addWidget(self.open_gh_btn)
+
+        self.recheck_btn = QPushButton("Check Now")
+        self.recheck_btn.clicked.connect(self._start_check)
+        btn_row.addWidget(self.recheck_btn)
+
+        btn_row.addStretch(1)
+
+        self.install_btn = QPushButton("⬇ Install Update & Restart")
+        self.install_btn.setProperty("variant", "primary")
+        self.install_btn.setVisible(False)
+        self.install_btn.clicked.connect(self._start_self_update)
+        btn_row.addWidget(self.install_btn)
+
+        self.close_btn = QPushButton("Close")
+        self.close_btn.clicked.connect(self.reject)
+        btn_row.addWidget(self.close_btn)
+        layout.addLayout(btn_row)
+
+        if initial_info is not None and initial_info.update_available:
+            self._render_info(initial_info)
+        else:
+            self._start_check()
+
+    def done(self, result: int) -> None:
+        if self._installing:
+            return
+        self._closed = True
+        super().done(result)
+
+    def _on_auto_toggled(self, checked: bool) -> None:
+        self._config.check_updates_on_startup = checked
+        self._config.save()
+
+    def _open_release_page(self) -> None:
+        url = self.latest_info.release_url if self.latest_info else RELEASES_PAGE_URL
+        QDesktopServices.openUrl(QUrl(url))
+
+    def _start_check(self) -> None:
+        self.recheck_btn.setEnabled(False)
+        self.install_btn.setVisible(False)
+        self.summary_lbl.setStyleSheet("color: #9ca3af;")
+        self.summary_lbl.setText(f"Checking GitHub Releases (installed: v{__version__})...")
+
+        def on_ok(info: UpdateInfo) -> None:
+            if self._closed:
+                return
+            self.recheck_btn.setEnabled(True)
+            self.latest_info = info
+            self._render_info(info)
+
+        def on_err(msg: str) -> None:
+            if self._closed:
+                return
+            self.recheck_btn.setEnabled(True)
+            self.summary_lbl.setStyleSheet("color: #f87171;")
+            self.summary_lbl.setText(f"Could not check for updates: {msg}")
+
+        self._run_async(lambda: check_for_updates(__version__), on_ok, on_err)
+
+    def _render_info(self, info: UpdateInfo) -> None:
+        if info.no_releases_yet:
+            self.summary_lbl.setStyleSheet("color: #34d399; font-weight: 600;")
+            self.summary_lbl.setText(
+                f"✓ You are running v{info.current_version} (no newer public release published yet)."
+            )
+            self.notes_box.setPlainText("No public releases found on GitHub yet.")
+            self.install_btn.setVisible(False)
+            return
+
+        if info.update_available:
+            pub = f" ({info.published_at})" if info.published_at else ""
+            size_hint = f" • {format_bytes(info.exe_size)}" if info.exe_size > 0 else ""
+            self.summary_lbl.setStyleSheet("color: #fbbf24; font-weight: 700;")
+            self.summary_lbl.setText(
+                f"⬆ Update available: v{info.latest_version}{pub}{size_hint}  (installed: v{info.current_version})"
+            )
+            self.notes_box.setPlainText(info.release_notes or f"Release v{info.latest_version} is available.")
+            can_self_update = bool(getattr(sys, "frozen", False) and info.exe_url)
+            self.install_btn.setVisible(can_self_update)
+            self.install_btn.setEnabled(can_self_update)
+            if not getattr(sys, "frozen", False):
+                self.notes_box.appendPlainText(
+                    "\n[Running from Python source: pull latest changes with 'git pull', or download the EXE via 'Open GitHub Releases'.]"
+                )
+        else:
+            self.summary_lbl.setStyleSheet("color: #34d399; font-weight: 600;")
+            self.summary_lbl.setText(
+                f"✓ You're up to date! Installed v{info.current_version} (latest release: v{info.latest_version})."
+            )
+            self.notes_box.setPlainText(info.release_notes or "No additional release notes.")
+            self.install_btn.setVisible(False)
+
+    def _on_progress_ui(self, downloaded: int, total: int) -> None:
+        if total > 0:
+            ratio = min(1.0, downloaded / total)
+            self.pbar.setValue(int(ratio * 1000))
+            self.pbar.setFormat(f"{ratio * 100:.1f}% ({format_bytes(downloaded)} / {format_bytes(total)})")
+        else:
+            self.pbar.setRange(0, 0)
+
+    def _start_self_update(self) -> None:
+        info = self.latest_info
+        if info is None or not info.exe_url:
+            return
+        self._installing = True
+        self.install_btn.setEnabled(False)
+        self.recheck_btn.setEnabled(False)
+        self.close_btn.setEnabled(False)
+        self.pbar.setRange(0, 1000)
+        self.pbar.setValue(0)
+        self.pbar.setVisible(True)
+        self.summary_lbl.setStyleSheet("color: #60a5fa; font-weight: 600;")
+        self.summary_lbl.setText(
+            f"Downloading & verifying SHA-256 checksum for v{info.latest_version}..."
+        )
+
+        def task() -> Path:
+            return apply_self_update(
+                info,
+                progress_cb=lambda done, tot: self.progress_signal.emit(done, tot),
+            )
+
+        def on_ok(updated_exe: Path) -> None:
+            self._installing = False
+            self.accept()
+            self._on_restart_into_new_exe(updated_exe)
+
+        def on_err(msg: str) -> None:
+            self._installing = False
+            self.install_btn.setEnabled(True)
+            self.recheck_btn.setEnabled(True)
+            self.close_btn.setEnabled(True)
+            self.pbar.setVisible(False)
+            self.summary_lbl.setStyleSheet("color: #f87171; font-weight: 600;")
+            self.summary_lbl.setText(f"Update failed: {msg}")
+
+        self._run_async(task, on_ok, on_err)
+
+
 class MainWindow(QMainWindow):
     """Primary desktop window for HF Hub Downloader."""
 
@@ -308,6 +514,9 @@ class MainWindow(QMainWindow):
         self._active_ext_filter: str = ""
         self._search_req_id: int = 0
         self._repo_req_id: int = 0
+        self._cached_update_info: UpdateInfo | None = None
+
+        cleanup_old_executable()
 
         self._dest_debounce_timer = QTimer(self)
         self._dest_debounce_timer.setSingleShot(True)
@@ -340,6 +549,8 @@ class MainWindow(QMainWindow):
 
         if auto_initial_search:
             QTimer.singleShot(100, self._trigger_search)
+            if self.config.check_updates_on_startup:
+                QTimer.singleShot(1200, self._check_updates_silently)
 
     # ------------------------------------------------------------------
     # UI Construction
@@ -458,6 +669,12 @@ class MainWindow(QMainWindow):
         self.token_btn.setToolTip("Configure Hugging Face token for gated or private models")
         self.token_btn.clicked.connect(self._open_token_dialog)
         layout.addWidget(self.token_btn)
+
+        # Update check button
+        self.update_btn = QPushButton("↻ Updates")
+        self.update_btn.setToolTip(f"Check GitHub Releases for updates (installed: v{__version__})")
+        self.update_btn.clicked.connect(self._open_update_dialog)
+        layout.addWidget(self.update_btn)
 
         return bar
 
@@ -860,6 +1077,56 @@ class MainWindow(QMainWindow):
                 self._update_token_button_ui(dlg.verified_status)
             else:
                 self._verify_initial_token()
+
+    def _check_updates_silently(self) -> None:
+        def on_ok(info: UpdateInfo) -> None:
+            self._cached_update_info = info
+            if info.update_available:
+                self.update_btn.setText(f"⬆ Update v{info.latest_version}")
+                self.update_btn.setProperty("variant", "update_ready")
+                self.update_btn.setToolTip(
+                    f"New version v{info.latest_version} is available! Click to view & install."
+                )
+                self.update_btn.style().unpolish(self.update_btn)
+                self.update_btn.style().polish(self.update_btn)
+                self.statusBar().showMessage(
+                    f"Update available: v{info.latest_version} — click '⬆ Update v{info.latest_version}' in the top right.",
+                    10000,
+                )
+
+        self._run_async(lambda: check_for_updates(__version__), on_ok, lambda _err: None)
+
+    def _open_update_dialog(self) -> None:
+        dlg = UpdateDialog(
+            self,
+            self.config,
+            self._run_async,
+            self._cached_update_info,
+            self._restart_into_updated_exe,
+        )
+        dlg.exec()
+        if dlg.latest_info is not None:
+            self._cached_update_info = dlg.latest_info
+
+    def _restart_into_updated_exe(self, updated_exe: Path) -> None:
+        self._dest_debounce_timer.stop()
+        try:
+            self.config.save()
+        except OSError:
+            pass
+        self.download_manager.shutdown()
+        try:
+            subprocess.Popen([str(updated_exe)], close_fds=True)
+        except OSError as exc:
+            QMessageBox.warning(
+                self,
+                "Update Installed",
+                f"The new executable was installed at:\n{updated_exe}\n\n"
+                f"Could not auto-relaunch ({exc}). Please launch it manually.",
+            )
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
 
     # ------------------------------------------------------------------
     # Repo Type Switching & Live Search

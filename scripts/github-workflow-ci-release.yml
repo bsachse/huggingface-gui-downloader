@@ -10,6 +10,8 @@ on:
 
 permissions:
   contents: write
+  id-token: write
+  attestations: write
 
 jobs:
   test-and-build:
@@ -50,6 +52,12 @@ jobs:
           $hash = (Get-FileHash ".\dist\HFHubDownloader.exe" -Algorithm SHA256).Hash
           "$hash  HFHubDownloader.exe" | Set-Content ".\dist\HFHubDownloader.exe.sha256" -Encoding ascii
           Get-Content ".\dist\HFHubDownloader.exe.sha256"
+
+      - name: Generate SLSA build provenance attestation
+        if: ${{ !github.event.repository.private }}
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/HFHubDownloader.exe
 
       - name: Upload portable EXE artifact
         uses: actions/upload-artifact@v4

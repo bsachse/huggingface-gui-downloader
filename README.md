@@ -31,6 +31,7 @@ Downloading models and datasets with `huggingface-cli` works, but remembering fl
   - **Hugging Face Hub Cache:** Optional dropdown mode to download into the standard Hugging Face cache layout at any custom folder.
 - **Gated & Private Model Support:** Click **🔑 HF Token** in the top bar to paste and verify (`@username`) your Hugging Face Read token for gated repos like Llama, Gemma, or Flux. Choose session-only (in-memory) or remembered config storage.
 - **Download Queue with Pause, Resume & Per-File Progress:** Expand any queue item (`▸`) to inspect per-file progress bars, live transfer speed (`MB/s`), ETA, and HTTP byte-range resume across pauses.
+- **Built-In Update Checker & Verified Self-Update:** Click **↻ Updates** in the top bar (or let it check quietly on launch) to see new GitHub Releases and upgrade `HFHubDownloader.exe` in-place with automatic SHA-256 checksum verification.
 
 ## Quick Start (Portable `.exe`)
 

@@ -465,3 +465,102 @@ def test_real_download_clean_local_folder_and_cache(tmp_path: Path) -> None:
         assert Path(job2.files[0].local_path).is_file()
     finally:
         mgr.shutdown()
+
+
+# ----------------------------------------------------------------------
+# GitHub Releases Update Checker & SHA-256 Self-Updater Tests
+# ----------------------------------------------------------------------
+def test_updater_version_comparison_and_sha256_swap(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import hashlib
+    from contextlib import contextmanager
+    import hf_downloader.updater as up
+
+    assert up.is_newer_version("v1.0.1", "1.0.0") is True
+    assert up.is_newer_version("v2.0.0", "1.9.9") is True
+    assert up.is_newer_version("v1.0.0", "1.0.0") is False
+    assert up.is_newer_version("0.9.5", "1.0.0") is False
+
+    # Build a fake valid PE payload (>= 1024 bytes starting with b"MZ")
+    new_exe_bytes = b"MZ" + (b"\x90" * 2048)
+    valid_sha256 = hashlib.sha256(new_exe_bytes).hexdigest()
+
+    exe_url = "https://github.com/bsachse/huggingface-gui-downloader/releases/download/v1.1.0/HFHubDownloader.exe"
+    sha_url = "https://github.com/bsachse/huggingface-gui-downloader/releases/download/v1.1.0/HFHubDownloader.exe.sha256"
+
+    class FakeResp:
+        def __init__(self, status_code: int = 200, json_data=None, text: str = "", body: bytes = b"") -> None:
+            self.status_code = status_code
+            self._json = json_data
+            self.text = text
+            self._body = body
+            self.headers = {"Content-Length": str(len(body))}
+
+        def raise_for_status(self) -> None:
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+        def json(self):
+            return self._json
+
+        def iter_bytes(self, chunk_size: int = 65536):
+            for idx in range(0, len(self._body), chunk_size):
+                yield self._body[idx : idx + chunk_size]
+
+    sha_response_text = f"{valid_sha256}  HFHubDownloader.exe\n"
+
+    def fake_get(url: str, **kwargs):
+        if url == up.LATEST_RELEASE_API_URL:
+            return FakeResp(
+                200,
+                json_data={
+                    "tag_name": "v1.1.0",
+                    "html_url": "https://github.com/bsachse/huggingface-gui-downloader/releases/tag/v1.1.0",
+                    "body": "### What's New\n- Faster downloads",
+                    "published_at": "2026-12-18T12:00:00Z",
+                    "assets": [
+                        {"name": "HFHubDownloader.exe", "browser_download_url": exe_url, "size": len(new_exe_bytes)},
+                        {"name": "HFHubDownloader.exe.sha256", "browser_download_url": sha_url, "size": 86},
+                    ],
+                },
+            )
+        if url == sha_url:
+            return FakeResp(200, text=sha_response_text)
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    @contextmanager
+    def fake_stream(method: str, url: str, **kwargs):
+        assert method == "GET" and url == exe_url
+        yield FakeResp(200, body=new_exe_bytes)
+
+    monkeypatch.setattr(up.httpx2, "get", fake_get)
+    monkeypatch.setattr(up.httpx2, "stream", fake_stream)
+
+    info = up.check_for_updates(current_version="1.0.0")
+    assert info.update_available is True
+    assert info.latest_version == "1.1.0"
+    assert info.exe_url == exe_url
+    assert info.sha256_url == sha_url
+
+    # 1. Tampered SHA-256 must abort and leave existing .exe untouched
+    target_exe = tmp_path / "HFHubDownloader.exe"
+    original_bytes = b"MZ" + b"ORIGINAL_V1"
+    target_exe.write_bytes(original_bytes)
+
+    sha_response_text = ("0" * 64) + "  HFHubDownloader.exe\n"
+    with pytest.raises(ValueError, match="SHA-256"):
+        up.apply_self_update(info, target_exe=target_exe)
+    assert target_exe.read_bytes() == original_bytes
+    assert not (tmp_path / "HFHubDownloader.exe.download").exists()
+
+    # 2. Matching SHA-256 swaps atomically and cleanup_old_executable removes .old
+    sha_response_text = f"{valid_sha256}  HFHubDownloader.exe\n"
+    swapped = up.apply_self_update(info, target_exe=target_exe)
+    assert swapped == target_exe
+    assert target_exe.read_bytes() == new_exe_bytes
+    old_backup = tmp_path / "HFHubDownloader.exe.old"
+    assert old_backup.read_bytes() == original_bytes
+
+    up.cleanup_old_executable(target_exe)
+    assert not old_backup.exists()

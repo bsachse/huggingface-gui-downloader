@@ -67,6 +67,7 @@ class AppConfig:
     include_owner_in_subfolder: bool = False
     clean_local_cache_on_complete: bool = False
     enable_xet: bool = False
+    check_updates_on_startup: bool = True
     remember_token: bool = False
     saved_token: str = ""
     ignore_system_token: bool = False
@@ -178,6 +179,7 @@ class AppConfig:
                 "include_owner_in_subfolder",
                 "clean_local_cache_on_complete",
                 "enable_xet",
+                "check_updates_on_startup",
                 "remember_token",
                 "saved_token",
                 "ignore_system_token",
