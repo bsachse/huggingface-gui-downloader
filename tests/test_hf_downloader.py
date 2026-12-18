@@ -564,3 +564,18 @@ def test_updater_version_comparison_and_sha256_swap(
 
     up.cleanup_old_executable(target_exe)
     assert not old_backup.exists()
+
+
+def test_theme_mode_persistence_and_semantic_colors(tmp_path: Path) -> None:
+    from hf_downloader.theme import get_semantic_colors, normalize_theme_mode
+
+    assert normalize_theme_mode(None) == "dark"
+    assert normalize_theme_mode("LIGHT") == "light"
+    assert normalize_theme_mode("invalid") == "dark"
+    assert get_semantic_colors("light")["info"] != get_semantic_colors("dark")["info"]
+
+    cfg_path = tmp_path / "theme_cfg.json"
+    cfg = AppConfig(theme_mode="light")
+    cfg.save(cfg_path)
+    reloaded = AppConfig.load(cfg_path)
+    assert reloaded.theme_mode == "light"

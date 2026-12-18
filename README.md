@@ -9,6 +9,14 @@ A standalone, portable **Windows GUI** (`HFHubDownloader.exe`) to search, browse
 
 ![Hugging Face GUI Downloader Screenshot](assets/screenshot.png)
 
+<details>
+<summary><b>☀ Preview Light Mode</b></summary>
+<br>
+
+![Hugging Face GUI Downloader — Light Mode](assets/screenshot-light.png)
+
+</details>
+
 ## Why a GUI Instead of the Hugging Face CLI?
 
 Downloading models and datasets with `huggingface-cli` works, but remembering flags (`--local-dir`, `--include`, `--repo-type dataset`, `--revision`), hunting down exact `.gguf` filenames, and managing tokens in the terminal gets tedious fast. **Hugging Face GUI Downloader** wraps the official [`huggingface_hub`](https://github.com/huggingface/huggingface_hub) SDK in a portable desktop interface so you can point, pick exact files, choose any destination folder, and download with pause/resume—zero CLI required.
@@ -32,6 +40,7 @@ Downloading models and datasets with `huggingface-cli` works, but remembering fl
 - **Gated & Private Model Support:** Click **🔑 HF Token** in the top bar to paste and verify (`@username`) your Hugging Face Read token for gated repos like Llama, Gemma, or Flux. Choose session-only (in-memory) or remembered config storage.
 - **Download Queue with Pause, Resume & Per-File Progress:** Expand any queue item (`▸`) to inspect per-file progress bars, live transfer speed (`MB/s`), ETA, and HTTP byte-range resume across pauses.
 - **Built-In Update Checker & Verified Self-Update:** Click **↻ Updates** in the top bar (or let it check quietly on launch) to see new GitHub Releases and upgrade `HFHubDownloader.exe` in-place with automatic SHA-256 checksum verification.
+- **Light & Dark Mode Toggle:** Switch instantly between Dark Mode and Light Mode from the top bar (`☀ Light` / `🌙 Dark`), saved automatically in your portable config.
 
 ## Quick Start (Portable `.exe`)
 

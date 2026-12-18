@@ -68,6 +68,7 @@ class AppConfig:
     clean_local_cache_on_complete: bool = False
     enable_xet: bool = False
     check_updates_on_startup: bool = True
+    theme_mode: str = "dark"
     remember_token: bool = False
     saved_token: str = ""
     ignore_system_token: bool = False
@@ -180,6 +181,7 @@ class AppConfig:
                 "clean_local_cache_on_complete",
                 "enable_xet",
                 "check_updates_on_startup",
+                "theme_mode",
                 "remember_token",
                 "saved_token",
                 "ignore_system_token",
@@ -189,6 +191,8 @@ class AppConfig:
             cfg = cls(**filtered)
             if cfg.save_mode not in ("local_dir", "hf_cache"):
                 cfg.save_mode = "local_dir"
+            if cfg.theme_mode not in ("dark", "light"):
+                cfg.theme_mode = "dark"
             if cfg.remember_token and cfg.saved_token:
                 cfg._session_token = cfg.saved_token
             return cfg

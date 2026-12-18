@@ -55,7 +55,15 @@ from .hf_service import (
 )
 from .icon import create_app_icon
 from .parser import ParsedRepoInput, format_bytes, format_count, format_eta, format_speed, parse_hf_input
-from .theme import DARK_STYLESHEET, apply_dark_palette
+from .theme import (
+    DARK_STYLESHEET,
+    LIGHT_STYLESHEET,
+    apply_dark_palette,
+    apply_light_palette,
+    apply_theme,
+    get_semantic_colors,
+    normalize_theme_mode,
+)
 from .updater import (
     RELEASES_PAGE_URL,
     UpdateInfo,
@@ -177,7 +185,8 @@ class TokenDialog(QDialog):
         self.status_lbl = QLabel("")
         self.status_lbl.setWordWrap(True)
         if config.is_using_system_token():
-            self.status_lbl.setStyleSheet("color: #9ca3af;")
+            colors = get_semantic_colors(config.theme_mode)
+            self.status_lbl.setStyleSheet(f"color: {colors['muted']};")
             self.status_lbl.setText(
                 "Using detected system Hugging Face CLI token (~/.cache/huggingface/token)."
             )
@@ -221,15 +230,16 @@ class TokenDialog(QDialog):
         self.toggle_vis_btn.setText("Hide" if checked else "Show")
 
     def _on_verify_clicked(self) -> None:
+        colors = get_semantic_colors(self._config.theme_mode)
         tok = self.token_edit.text().strip()
         if not tok:
-            self.status_lbl.setStyleSheet("color: #f87171;")
+            self.status_lbl.setStyleSheet(f"color: {colors['error']};")
             self.status_lbl.setText("Enter a token first to verify.")
             return
         self._verify_req_id += 1
         req_id = self._verify_req_id
         self.verify_btn.setEnabled(False)
-        self.status_lbl.setStyleSheet("color: #9ca3af;")
+        self.status_lbl.setStyleSheet(f"color: {colors['muted']};")
         self.status_lbl.setText("Verifying token with Hugging Face...")
 
         def task() -> TokenStatus:
@@ -238,23 +248,25 @@ class TokenDialog(QDialog):
         def on_ok(status: TokenStatus) -> None:
             if self._closed or req_id != self._verify_req_id:
                 return
+            c = get_semantic_colors(self._config.theme_mode)
             self.verify_btn.setEnabled(True)
             if self.token_edit.text().strip() == tok:
                 self.verified_status = status
                 self.verified_token = tok
             if status.authenticated:
                 extra = f" ({status.fullname})" if status.fullname else ""
-                self.status_lbl.setStyleSheet("color: #34d399; font-weight: 600;")
+                self.status_lbl.setStyleSheet(f"color: {c['success']}; font-weight: 600;")
                 self.status_lbl.setText(f"✓ Valid token — authenticated as @{status.username}{extra}")
             else:
-                self.status_lbl.setStyleSheet("color: #f87171;")
+                self.status_lbl.setStyleSheet(f"color: {c['error']};")
                 self.status_lbl.setText(f"✕ {status.error or 'Invalid token'}")
 
         def on_err(msg: str) -> None:
             if self._closed or req_id != self._verify_req_id:
                 return
+            c = get_semantic_colors(self._config.theme_mode)
             self.verify_btn.setEnabled(True)
-            self.status_lbl.setStyleSheet("color: #f87171;")
+            self.status_lbl.setStyleSheet(f"color: {c['error']};")
             self.status_lbl.setText(f"✕ {msg}")
 
         self._run_async(task, on_ok, on_err)
@@ -370,9 +382,10 @@ class UpdateDialog(QDialog):
         QDesktopServices.openUrl(QUrl(url))
 
     def _start_check(self) -> None:
+        c = get_semantic_colors(self._config.theme_mode)
         self.recheck_btn.setEnabled(False)
         self.install_btn.setVisible(False)
-        self.summary_lbl.setStyleSheet("color: #9ca3af;")
+        self.summary_lbl.setStyleSheet(f"color: {c['muted']};")
         self.summary_lbl.setText(f"Checking GitHub Releases (installed: v{__version__})...")
 
         def on_ok(info: UpdateInfo) -> None:
@@ -385,15 +398,17 @@ class UpdateDialog(QDialog):
         def on_err(msg: str) -> None:
             if self._closed:
                 return
+            err_c = get_semantic_colors(self._config.theme_mode)
             self.recheck_btn.setEnabled(True)
-            self.summary_lbl.setStyleSheet("color: #f87171;")
+            self.summary_lbl.setStyleSheet(f"color: {err_c['error']};")
             self.summary_lbl.setText(f"Could not check for updates: {msg}")
 
         self._run_async(lambda: check_for_updates(__version__), on_ok, on_err)
 
     def _render_info(self, info: UpdateInfo) -> None:
+        c = get_semantic_colors(self._config.theme_mode)
         if info.no_releases_yet:
-            self.summary_lbl.setStyleSheet("color: #34d399; font-weight: 600;")
+            self.summary_lbl.setStyleSheet(f"color: {c['success']}; font-weight: 600;")
             self.summary_lbl.setText(
                 f"✓ You are running v{info.current_version} (no newer public release published yet)."
             )
@@ -404,7 +419,7 @@ class UpdateDialog(QDialog):
         if info.update_available:
             pub = f" ({info.published_at})" if info.published_at else ""
             size_hint = f" • {format_bytes(info.exe_size)}" if info.exe_size > 0 else ""
-            self.summary_lbl.setStyleSheet("color: #fbbf24; font-weight: 700;")
+            self.summary_lbl.setStyleSheet(f"color: {c['warning']}; font-weight: 700;")
             self.summary_lbl.setText(
                 f"⬆ Update available: v{info.latest_version}{pub}{size_hint}  (installed: v{info.current_version})"
             )
@@ -417,7 +432,7 @@ class UpdateDialog(QDialog):
                     "\n[Running from Python source: pull latest changes with 'git pull', or download the EXE via 'Open GitHub Releases'.]"
                 )
         else:
-            self.summary_lbl.setStyleSheet("color: #34d399; font-weight: 600;")
+            self.summary_lbl.setStyleSheet(f"color: {c['success']}; font-weight: 600;")
             self.summary_lbl.setText(
                 f"✓ You're up to date! Installed v{info.current_version} (latest release: v{info.latest_version})."
             )
@@ -436,6 +451,7 @@ class UpdateDialog(QDialog):
         info = self.latest_info
         if info is None or not info.exe_url:
             return
+        c = get_semantic_colors(self._config.theme_mode)
         self._installing = True
         self.install_btn.setEnabled(False)
         self.recheck_btn.setEnabled(False)
@@ -443,7 +459,7 @@ class UpdateDialog(QDialog):
         self.pbar.setRange(0, 1000)
         self.pbar.setValue(0)
         self.pbar.setVisible(True)
-        self.summary_lbl.setStyleSheet("color: #60a5fa; font-weight: 600;")
+        self.summary_lbl.setStyleSheet(f"color: {c['info']}; font-weight: 600;")
         self.summary_lbl.setText(
             f"Downloading & verifying SHA-256 checksum for v{info.latest_version}..."
         )
@@ -460,12 +476,13 @@ class UpdateDialog(QDialog):
             self._on_restart_into_new_exe(updated_exe)
 
         def on_err(msg: str) -> None:
+            err_c = get_semantic_colors(self._config.theme_mode)
             self._installing = False
             self.install_btn.setEnabled(True)
             self.recheck_btn.setEnabled(True)
             self.close_btn.setEnabled(True)
             self.pbar.setVisible(False)
-            self.summary_lbl.setStyleSheet("color: #f87171; font-weight: 600;")
+            self.summary_lbl.setStyleSheet(f"color: {err_c['error']}; font-weight: 600;")
             self.summary_lbl.setText(f"Update failed: {msg}")
 
         self._run_async(task, on_ok, on_err)
@@ -675,6 +692,12 @@ class MainWindow(QMainWindow):
         self.update_btn.setToolTip(f"Check GitHub Releases for updates (installed: v{__version__})")
         self.update_btn.clicked.connect(self._open_update_dialog)
         layout.addWidget(self.update_btn)
+
+        # Light / Dark theme toggle button
+        self.theme_btn = QPushButton()
+        self.theme_btn.clicked.connect(self._toggle_theme)
+        self._sync_theme_button_label()
+        layout.addWidget(self.theme_btn)
 
         return bar
 
@@ -930,7 +953,7 @@ class MainWindow(QMainWindow):
         summary_col = QVBoxLayout()
         summary_col.setSpacing(2)
         self.selection_summary_lbl = QLabel("Selected: 0 files (0 B)")
-        self.selection_summary_lbl.setStyleSheet("font-weight: 700; color: #f3f4f6;")
+        self.selection_summary_lbl.setObjectName("SelectionSummary")
         summary_col.addWidget(self.selection_summary_lbl)
 
         self.resolved_path_lbl = QLabel("")
@@ -1127,6 +1150,30 @@ class MainWindow(QMainWindow):
         app = QApplication.instance()
         if app is not None:
             app.quit()
+
+    def _sync_theme_button_label(self) -> None:
+        is_light = normalize_theme_mode(self.config.theme_mode) == "light"
+        if is_light:
+            self.theme_btn.setText("🌙 Dark")
+            self.theme_btn.setToolTip("Switch to Dark Mode")
+        else:
+            self.theme_btn.setText("☀ Light")
+            self.theme_btn.setToolTip("Switch to Light Mode")
+
+    def _toggle_theme(self) -> None:
+        current = normalize_theme_mode(self.config.theme_mode)
+        new_mode = "light" if current == "dark" else "dark"
+        self.config.theme_mode = new_mode
+        self.config.save()
+
+        app = QApplication.instance()
+        if isinstance(app, QApplication):
+            apply_theme(app, new_mode)
+
+        self._sync_theme_button_label()
+        # Refresh dynamic foreground colors on any existing queue rows
+        for job in self.download_manager.jobs:
+            self._on_job_updated_ui(job.job_id)
 
     # ------------------------------------------------------------------
     # Repo Type Switching & Live Search
@@ -1875,29 +1922,30 @@ class MainWindow(QMainWindow):
         done_cnt = job.completed_files_count
         total_cnt = len(job.files)
 
+        colors = get_semantic_colors(self.config.theme_mode)
         if job.status == JobStatus.DOWNLOADING:
             status_text = f"Downloading ({done_cnt}/{total_cnt})"
-            status_color = "#60a5fa"
+            status_color = colors["info"]
             bar_state = "active"
         elif job.status == JobStatus.COMPLETED:
             status_text = f"✓ Completed ({total_cnt}/{total_cnt})"
-            status_color = "#34d399"
+            status_color = colors["success"]
             bar_state = "completed"
         elif job.status == JobStatus.PAUSED:
             status_text = f"⏸ Paused ({done_cnt}/{total_cnt})"
-            status_color = "#fbbf24"
+            status_color = colors["warning"]
             bar_state = "paused"
         elif job.status == JobStatus.FAILED:
             status_text = "✕ Failed (double-click)"
-            status_color = "#f87171"
+            status_color = colors["error"]
             bar_state = "failed"
         elif job.status == JobStatus.CANCELLED:
             status_text = "Cancelled"
-            status_color = "#9ca3af"
+            status_color = colors["muted"]
             bar_state = "failed"
         else:
             status_text = f"Queued ({done_cnt}/{total_cnt})"
-            status_color = "#cbd5e1"
+            status_color = colors["queued"]
             bar_state = "active"
 
         item.setText(1, status_text)
@@ -2213,10 +2261,11 @@ def run_gui_app(argv: list[str] | None = None) -> int:
     app.setApplicationName(__app_name__)
     app.setApplicationVersion(__version__)
     app.setStyle("Fusion")
-    apply_dark_palette(app)
-    app.setStyleSheet(DARK_STYLESHEET)
 
-    window = MainWindow(auto_initial_search=not parsed_args.smoke_test)
+    loaded_config = AppConfig.load()
+    apply_theme(app, loaded_config.theme_mode)
+
+    window = MainWindow(config=loaded_config, auto_initial_search=not parsed_args.smoke_test)
     window.show()
 
     if parsed_args.smoke_test:
