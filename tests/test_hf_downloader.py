@@ -537,7 +537,7 @@ def test_updater_version_comparison_and_sha256_swap(
     monkeypatch.setattr(up.httpx2, "get", fake_get)
     monkeypatch.setattr(up.httpx2, "stream", fake_stream)
 
-    info = up.check_for_updates(current_version="1.0.0")
+    info = up.check_for_updates(current_version="1.0.0", target_platform="win32")
     assert info.update_available is True
     assert info.latest_version == "1.1.0"
     assert info.exe_url == exe_url
