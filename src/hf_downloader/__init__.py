@@ -1,4 +1,4 @@
-"""Hugging Face Downloader GUI package."""
+"""Hugging Face GUI Downloader package."""
 
 __version__ = "1.0.0"
-__app_name__ = "HF Hub Downloader"
+__app_name__ = "Hugging Face GUI Downloader"

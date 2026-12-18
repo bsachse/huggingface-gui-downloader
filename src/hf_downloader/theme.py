@@ -244,7 +244,8 @@ QPushButton[variant="row_btn"] {
     background-color: #252b3b;
     border: 1px solid #363e54;
     border-radius: 4px;
-    padding: 1px 8px;
+    padding: 0px 8px;
+    margin: 0px;
     font-size: 11px;
     font-weight: 600;
 }
@@ -254,11 +255,19 @@ QPushButton[variant="row_btn"]:hover {
     border-color: #60a5fa;
 }
 
+QPushButton[variant="row_btn"]:disabled {
+    background-color: #191d28;
+    border-color: #262c3d;
+    color: #6b7280;
+    padding: 0px 8px;
+}
+
 QPushButton[variant="row_danger"] {
     background-color: #3f1d24;
     border: 1px solid #7f1d1d;
     border-radius: 4px;
-    padding: 1px 6px;
+    padding: 0px 4px;
+    margin: 0px;
     font-size: 11px;
     color: #fca5a5;
 }
@@ -266,6 +275,13 @@ QPushButton[variant="row_danger"] {
 QPushButton[variant="row_danger"]:hover {
     background-color: #7f1d1d;
     color: #ffffff;
+}
+
+QPushButton[variant="row_danger"]:disabled {
+    background-color: #1f171c;
+    border-color: #3b232a;
+    color: #6b7280;
+    padding: 0px 4px;
 }
 
 QPushButton[variant="chip"] {
@@ -326,7 +342,12 @@ QTreeWidget {
 }
 
 QTreeWidget::item {
-    padding: 5px 4px;
+    padding: 4px 4px;
+    border-radius: 4px;
+}
+
+QTreeWidget#QueueTree::item {
+    padding: 0px 4px;
     border-radius: 4px;
 }
 

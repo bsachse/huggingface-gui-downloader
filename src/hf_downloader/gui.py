@@ -390,9 +390,9 @@ class MainWindow(QMainWindow):
         # Brand block
         brand_col = QVBoxLayout()
         brand_col.setSpacing(1)
-        title_lbl = QLabel("HF Hub Downloader")
+        title_lbl = QLabel("Hugging Face GUI")
         title_lbl.setObjectName("AppTitle")
-        sub_lbl = QLabel("Models & Datasets • Standalone GUI")
+        sub_lbl = QLabel("Models & Datasets Downloader")
         sub_lbl.setObjectName("AppSubtitle")
         brand_col.addWidget(title_lbl)
         brand_col.addWidget(sub_lbl)
@@ -770,6 +770,7 @@ class MainWindow(QMainWindow):
         layout.addLayout(hdr)
 
         self.queue_tree = QTreeWidget()
+        self.queue_tree.setObjectName("QueueTree")
         self.queue_tree.setColumnCount(7)
         self.queue_tree.setHeaderLabels(
             ["Repository / File", "Status", "Progress", "Speed", "ETA", "Destination", "Actions"]
@@ -1485,26 +1486,35 @@ class MainWindow(QMainWindow):
             ]
         )
         item.setData(0, PAYLOAD_ROLE, job.job_id)
-        item.setSizeHint(0, QSize(0, 30))
+        item.setSizeHint(0, QSize(0, 34))
+        item.setSizeHint(6, QSize(210, 34))
         self.queue_tree.insertTopLevelItem(0, item)
         self._job_tree_items[job.job_id] = item
 
-        # Overall job progress bar
+        # Overall job progress bar (vertically centered inside 34px row)
+        pbar_wrap = QWidget()
+        pbar_wrap.setStyleSheet("background: transparent;")
+        pbar_layout = QHBoxLayout(pbar_wrap)
+        pbar_layout.setContentsMargins(4, 0, 4, 0)
+        pbar_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         pbar = QProgressBar()
         pbar.setRange(0, 1000)
         pbar.setValue(0)
-        self.queue_tree.setItemWidget(item, 2, pbar)
+        pbar_layout.addWidget(pbar)
+        self.queue_tree.setItemWidget(item, 2, pbar_wrap)
         self._job_progress_bars[job.job_id] = pbar
 
-        # Inline action buttons widget
+        # Inline action buttons widget (vertically centered inside 34px row)
         actions_wrap = QWidget()
+        actions_wrap.setStyleSheet("background: transparent;")
         actions_layout = QHBoxLayout(actions_wrap)
-        actions_layout.setContentsMargins(4, 2, 4, 2)
+        actions_layout.setContentsMargins(4, 0, 4, 0)
         actions_layout.setSpacing(4)
+        actions_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
 
         pause_resume_btn = QPushButton("⏸ Pause")
         pause_resume_btn.setProperty("variant", "row_btn")
-        pause_resume_btn.setFixedHeight(22)
+        pause_resume_btn.setFixedHeight(24)
         pause_resume_btn.clicked.connect(lambda: self._toggle_pause_resume_job(job.job_id))
         actions_layout.addWidget(pause_resume_btn, 1)
         self._job_pause_buttons[job.job_id] = pause_resume_btn
@@ -1512,7 +1522,7 @@ class MainWindow(QMainWindow):
         cancel_btn = QPushButton("✕")
         cancel_btn.setToolTip("Cancel download")
         cancel_btn.setProperty("variant", "row_danger")
-        cancel_btn.setFixedSize(26, 22)
+        cancel_btn.setFixedSize(26, 24)
         cancel_btn.clicked.connect(lambda: self.download_manager.cancel_job(job.job_id))
         actions_layout.addWidget(cancel_btn)
         self._job_cancel_buttons[job.job_id] = cancel_btn
@@ -1520,7 +1530,7 @@ class MainWindow(QMainWindow):
         open_btn = QPushButton("📂")
         open_btn.setToolTip("Open destination folder in Explorer")
         open_btn.setProperty("variant", "row_btn")
-        open_btn.setFixedSize(28, 22)
+        open_btn.setFixedSize(28, 24)
         open_btn.clicked.connect(lambda: self._open_path_in_explorer(Path(job.target_dir)))
         actions_layout.addWidget(open_btn)
 
@@ -1541,7 +1551,7 @@ class MainWindow(QMainWindow):
                 ]
             )
             child.setData(0, PAYLOAD_ROLE, job.job_id)
-            child.setSizeHint(0, QSize(0, 24))
+            child.setSizeHint(0, QSize(0, 26))
             item.addChild(child)
             key = (job.job_id, f_state.rfilename)
             self._file_tree_items[key] = child
@@ -1563,10 +1573,16 @@ class MainWindow(QMainWindow):
         key = (job_id, f_state.rfilename)
         if key in self._file_progress_bars:
             return self._file_progress_bars[key]
+        fpbar_wrap = QWidget()
+        fpbar_wrap.setStyleSheet("background: transparent;")
+        fpbar_layout = QHBoxLayout(fpbar_wrap)
+        fpbar_layout.setContentsMargins(4, 0, 4, 0)
+        fpbar_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         fpbar = QProgressBar()
         fpbar.setRange(0, 1000)
         fpbar.setValue(int(f_state.progress_ratio * 1000))
-        self.queue_tree.setItemWidget(child_item, 2, fpbar)
+        fpbar_layout.addWidget(fpbar)
+        self.queue_tree.setItemWidget(child_item, 2, fpbar_wrap)
         self._file_progress_bars[key] = fpbar
         return fpbar
 
