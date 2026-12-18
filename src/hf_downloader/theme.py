@@ -127,13 +127,13 @@ DARK_STYLESHEET = """
 QMainWindow, QDialog {
     background-color: #0f1117;
     color: #e5e7eb;
-    font-family: "Segoe UI", "Inter", sans-serif;
+    font-family: "Segoe UI", -apple-system, "BlinkMacSystemFont", "SF Pro Text", "Inter", sans-serif;
     font-size: 13px;
 }
 
 QWidget {
     color: #e5e7eb;
-    font-family: "Segoe UI", "Inter", sans-serif;
+    font-family: "Segoe UI", -apple-system, "BlinkMacSystemFont", "SF Pro Text", "Inter", sans-serif;
     font-size: 13px;
 }
 
@@ -621,13 +621,13 @@ LIGHT_STYLESHEET = """
 QMainWindow, QDialog {
     background-color: #f3f4f8;
     color: #111827;
-    font-family: "Segoe UI", "Inter", sans-serif;
+    font-family: "Segoe UI", -apple-system, "BlinkMacSystemFont", "SF Pro Text", "Inter", sans-serif;
     font-size: 13px;
 }
 
 QWidget {
     color: #111827;
-    font-family: "Segoe UI", "Inter", sans-serif;
+    font-family: "Segoe UI", -apple-system, "BlinkMacSystemFont", "SF Pro Text", "Inter", sans-serif;
     font-size: 13px;
 }
 

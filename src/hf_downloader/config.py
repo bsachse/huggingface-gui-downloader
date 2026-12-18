@@ -14,9 +14,14 @@ CONFIG_FILENAME = "hf_downloader_config.json"
 
 
 def get_executable_dir() -> Path:
-    """Return the folder containing the standalone .exe (or project root in dev)."""
+    """Return the folder containing the standalone binary/.app (or project root in dev)."""
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
+        exe_path = Path(sys.executable).resolve()
+        # On macOS, frozen executables live inside <App>.app/Contents/MacOS/<exe>
+        for parent in exe_path.parents:
+            if parent.suffix.lower() == ".app":
+                return parent.parent
+        return exe_path.parent
     return Path(__file__).resolve().parents[2]
 
 
@@ -31,13 +36,29 @@ def _is_dir_writable(directory: Path) -> bool:
         return False
 
 
-def resolve_config_path(custom_path: Path | None = None) -> Path:
-    """Prefer portable config next to the .exe; fall back to %LOCALAPPDATA% if read-only."""
+def resolve_config_path(
+    custom_path: Path | None = None,
+    *,
+    platform_override: str | None = None,
+    exe_dir_override: Path | None = None,
+) -> Path:
+    """Resolve settings file path across Windows (portable next to .exe) and macOS (Application Support)."""
     if custom_path is not None:
         return custom_path
 
-    exe_dir = get_executable_dir()
+    plat = platform_override or sys.platform
+    exe_dir = exe_dir_override or get_executable_dir()
     portable_path = exe_dir / CONFIG_FILENAME
+
+    # On macOS, prefer ~/Library/Application Support/HFHubDownloader unless a portable config
+    # file was explicitly placed next to the .app bundle on a writable external volume.
+    if plat == "darwin":
+        if portable_path.exists() and _is_dir_writable(exe_dir):
+            return portable_path
+        mac_dir = Path.home() / "Library" / "Application Support" / "HFHubDownloader"
+        mac_dir.mkdir(parents=True, exist_ok=True)
+        return mac_dir / CONFIG_FILENAME
+
     if portable_path.exists() or _is_dir_writable(exe_dir):
         return portable_path
 

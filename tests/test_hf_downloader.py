@@ -579,3 +579,104 @@ def test_theme_mode_persistence_and_semantic_colors(tmp_path: Path) -> None:
     cfg.save(cfg_path)
     reloaded = AppConfig.load(cfg_path)
     assert reloaded.theme_mode == "light"
+
+
+def test_macos_config_resolution_and_verified_dmg_download(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    import hashlib
+    from contextlib import contextmanager
+    from hf_downloader.config import CONFIG_FILENAME, resolve_config_path
+    import hf_downloader.updater as up
+
+    # 1. On macOS without an existing portable file next to .app, use ~/Library/Application Support
+    fake_home = tmp_path / "mac_home"
+    fake_app_parent = tmp_path / "Applications"
+    fake_app_parent.mkdir(parents=True, exist_ok=True)
+    monkeypatch.setattr(Path, "home", classmethod(lambda cls: fake_home))
+
+    resolved_mac = resolve_config_path(
+        platform_override="darwin",
+        exe_dir_override=fake_app_parent,
+    )
+    assert resolved_mac == fake_home / "Library" / "Application Support" / "HFHubDownloader" / CONFIG_FILENAME
+
+    # If user explicitly placed hf_downloader_config.json next to .app on a writable USB drive, honor it
+    usb_dir = tmp_path / "usb_drive"
+    usb_dir.mkdir(parents=True, exist_ok=True)
+    portable_cfg = usb_dir / CONFIG_FILENAME
+    portable_cfg.write_text("{}", encoding="utf-8")
+    assert resolve_config_path(platform_override="darwin", exe_dir_override=usb_dir) == portable_cfg
+
+    # 2. macOS update check selects the .dmg asset and verifies SHA-256 before saving
+    dmg_bytes = b"DMG_PAYLOAD_" * 200
+    dmg_sha = hashlib.sha256(dmg_bytes).hexdigest()
+    exe_url = "https://github.com/bsachse/huggingface-gui-downloader/releases/download/v1.2.0/HFHubDownloader.exe"
+    dmg_url = "https://github.com/bsachse/huggingface-gui-downloader/releases/download/v1.2.0/HuggingFaceGUI-macOS-arm64.dmg"
+    dmg_sha_url = dmg_url + ".sha256"
+
+    class FakeResp:
+        def __init__(self, status_code: int = 200, json_data=None, text: str = "", body: bytes = b"") -> None:
+            self.status_code = status_code
+            self._json = json_data
+            self.text = text
+            self.headers = {"Content-Length": str(len(body))}
+            self._body = body
+
+        def raise_for_status(self) -> None:
+            if self.status_code >= 400:
+                raise RuntimeError(f"HTTP {self.status_code}")
+
+        def json(self):
+            return self._json
+
+        def iter_bytes(self, chunk_size: int = 65536):
+            yield self._body
+
+    expected_sha_text = f"{dmg_sha}  HuggingFaceGUI-macOS-arm64.dmg\n"
+
+    def fake_get(url: str, **kwargs):
+        if url == up.LATEST_RELEASE_API_URL:
+            return FakeResp(
+                200,
+                json_data={
+                    "tag_name": "v1.2.0",
+                    "html_url": "https://github.com/bsachse/huggingface-gui-downloader/releases/tag/v1.2.0",
+                    "body": "macOS + Windows release",
+                    "published_at": "2026-12-18T14:00:00Z",
+                    "assets": [
+                        {"name": "HFHubDownloader.exe", "browser_download_url": exe_url, "size": 50000000},
+                        {"name": "HuggingFaceGUI-macOS-arm64.dmg", "browser_download_url": dmg_url, "size": len(dmg_bytes)},
+                        {"name": "HuggingFaceGUI-macOS-arm64.dmg.sha256", "browser_download_url": dmg_sha_url, "size": 96},
+                    ],
+                },
+            )
+        if url == dmg_sha_url:
+            return FakeResp(200, text=expected_sha_text)
+        raise AssertionError(f"Unexpected URL: {url}")
+
+    @contextmanager
+    def fake_stream(method: str, url: str, **kwargs):
+        assert method == "GET" and url == dmg_url
+        yield FakeResp(200, body=dmg_bytes)
+
+    monkeypatch.setattr(up.httpx2, "get", fake_get)
+    monkeypatch.setattr(up.httpx2, "stream", fake_stream)
+
+    mac_info = up.check_for_updates(current_version="1.0.0", target_platform="darwin")
+    assert mac_info.update_available is True
+    assert mac_info.exe_url == dmg_url
+    assert mac_info.asset_name == "HuggingFaceGUI-macOS-arm64.dmg"
+
+    dl_dir = tmp_path / "Downloads"
+    # Tampered checksum must abort
+    expected_sha_text = ("f" * 64) + "  HuggingFaceGUI-macOS-arm64.dmg\n"
+    with pytest.raises(ValueError, match="SHA-256"):
+        up.download_verified_mac_update(mac_info, dest_dir=dl_dir)
+    assert not (dl_dir / "HuggingFaceGUI-macOS-arm64.dmg").exists()
+
+    # Valid checksum saves DMG cleanly
+    expected_sha_text = f"{dmg_sha}  HuggingFaceGUI-macOS-arm64.dmg\n"
+    saved_dmg = up.download_verified_mac_update(mac_info, dest_dir=dl_dir)
+    assert saved_dmg.is_file()
+    assert saved_dmg.read_bytes() == dmg_bytes

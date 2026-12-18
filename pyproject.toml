@@ -1,7 +1,7 @@
 [project]
 name = "hf-downloader-gui"
 version = "1.0.0"
-description = "Standalone portable desktop GUI for searching and downloading Hugging Face models and datasets"
+description = "Cross-platform desktop GUI (Windows .exe & macOS .app/.dmg) for searching and downloading Hugging Face models and datasets"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [

@@ -70,6 +70,7 @@ from .updater import (
     apply_self_update,
     check_for_updates,
     cleanup_old_executable,
+    download_verified_mac_update,
 )
 
 
@@ -351,7 +352,9 @@ class UpdateDialog(QDialog):
 
         btn_row.addStretch(1)
 
-        self.install_btn = QPushButton("⬇ Install Update & Restart")
+        is_mac = sys.platform == "darwin"
+        install_label = "⬇ Download Verified DMG" if is_mac else "⬇ Install Update & Restart"
+        self.install_btn = QPushButton(install_label)
         self.install_btn.setProperty("variant", "primary")
         self.install_btn.setVisible(False)
         self.install_btn.clicked.connect(self._start_self_update)
@@ -424,12 +427,13 @@ class UpdateDialog(QDialog):
                 f"⬆ Update available: v{info.latest_version}{pub}{size_hint}  (installed: v{info.current_version})"
             )
             self.notes_box.setPlainText(info.release_notes or f"Release v{info.latest_version} is available.")
-            can_self_update = bool(getattr(sys, "frozen", False) and info.exe_url)
-            self.install_btn.setVisible(can_self_update)
-            self.install_btn.setEnabled(can_self_update)
-            if not getattr(sys, "frozen", False):
+            is_mac = sys.platform == "darwin"
+            can_auto_download = bool(info.exe_url and (is_mac or getattr(sys, "frozen", False)))
+            self.install_btn.setVisible(can_auto_download)
+            self.install_btn.setEnabled(can_auto_download)
+            if not getattr(sys, "frozen", False) and not is_mac:
                 self.notes_box.appendPlainText(
-                    "\n[Running from Python source: pull latest changes with 'git pull', or download the EXE via 'Open GitHub Releases'.]"
+                    "\n[Running from Python source: pull latest changes with 'git pull', or download the release via 'Open GitHub Releases'.]"
                 )
         else:
             self.summary_lbl.setStyleSheet(f"color: {c['success']}; font-weight: 600;")
@@ -464,16 +468,28 @@ class UpdateDialog(QDialog):
             f"Downloading & verifying SHA-256 checksum for v{info.latest_version}..."
         )
 
-        def task() -> Path:
-            return apply_self_update(
-                info,
-                progress_cb=lambda done, tot: self.progress_signal.emit(done, tot),
-            )
+        is_mac = sys.platform == "darwin"
 
-        def on_ok(updated_exe: Path) -> None:
+        def task() -> Path:
+            cb = lambda done, tot: self.progress_signal.emit(done, tot)
+            if is_mac:
+                return download_verified_mac_update(info, progress_cb=cb)
+            return apply_self_update(info, progress_cb=cb)
+
+        def on_ok(updated_path: Path) -> None:
             self._installing = False
+            if is_mac:
+                c_ok = get_semantic_colors(self._config.theme_mode)
+                self.close_btn.setEnabled(True)
+                self.pbar.setValue(1000)
+                self.summary_lbl.setStyleSheet(f"color: {c_ok['success']}; font-weight: 700;")
+                self.summary_lbl.setText(
+                    f"✓ Verified DMG saved to {updated_path}. Opening disk image..."
+                )
+                QDesktopServices.openUrl(QUrl.fromLocalFile(str(updated_path)))
+                return
             self.accept()
-            self._on_restart_into_new_exe(updated_exe)
+            self._on_restart_into_new_exe(updated_path)
 
         def on_err(msg: str) -> None:
             err_c = get_semantic_colors(self._config.theme_mode)
@@ -1842,7 +1858,8 @@ class MainWindow(QMainWindow):
         self._job_cancel_buttons[job.job_id] = cancel_btn
 
         open_btn = QPushButton("📂")
-        open_btn.setToolTip("Open destination folder in Explorer")
+        fm_name = "Finder" if sys.platform == "darwin" else "Explorer"
+        open_btn.setToolTip(f"Open destination folder in {fm_name}")
         open_btn.setProperty("variant", "row_btn")
         open_btn.setFixedSize(28, 24)
         open_btn.clicked.connect(lambda: self._open_path_in_explorer(Path(job.target_dir)))
